@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>MindReader — Character Guesser</title>
+<style>
+  :root {
+    --bg1: #1a1a2e;
+    --bg2: #16213e;
+    --accent: #e94560;
+    --accent2: #0f3460;
+    --text: #f5f5f5;
+    --card: rgba(255,255,255,0.06);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    min-height: 100vh;
+    background: linear-gradient(135deg, var(--bg1), var(--bg2));
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+  }
+  .app {
+    width: 100%;
+    max-width: 540px;
+    background: var(--card);
+    backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 20px;
+    padding: 32px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.45);
+    text-align: center;
+  }
+  h1 {
+    font-size: 1.9rem;
+    margin-bottom: 4px;
+    background: linear-gradient(90deg, #e94560, #ff9a8b);
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .subtitle { color: rgba(255,255,255,0.6); font-size: 0.9rem; margin-bottom: 24px; }
+  .genie {
+    font-size: 4rem;
+    margin: 8px 0 16px;
+    animation: float 3s ease-in-out infinite;
+  }
+  @keyframes float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+  .progress-wrap { height: 8px; background: rgba(255,255,255,0.1); border-radius: 10px; overflow: hidden; margin-bottom: 20px; }
+  .progress-bar { height: 100%; width: 0%; background: linear-gradient(90deg, var(--accent), #ff9a8b); transition: width 0.4s ease; }
+  .question {
+    font-size: 1.35rem;
+    font-weight: 600;
+    min-height: 70px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: 24px;
+    line-height: 1.4;
+  }
+  .qcount { font-size: 0.8rem; color: rgba(255,255,255,0.5); margin-bottom: 10px; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  button {
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 600;
+    padding: 14px;
+    border: none;
+    border-radius: 12px;
+    cursor: pointer;
+    color: #fff;
+    transition: transform 0.12s ease, filter 0.2s ease;
+  }
+  button:hover { transform: translateY(-2px); filter: brightness(1.12); }
+  button:active { transform: translateY(0); }
+  .btn-yes { background: #2ecc71; }
+  .btn-no { background: #e74c3c; }
+  .btn-prob { background: #27ae60; }
+  .btn-probnot { background: #c0392b; }
+  .btn-dunno { background: var(--accent2); grid-column: 1 / -1; }
+  .guess-card { animation: pop 0.4s ease; }
+  @keyframes pop { from { transform: scale(0.85); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .guess-name {
+    font-size: 2rem;
+    font-weight: 800;
+    margin: 12px 0;
+    color: var(--accent);
+  }
+  .guess-emoji { font-size: 5rem; margin: 8px 0; }
+  .confidence { color: rgba(255,255,255,0.6); font-size: 0.9rem; margin-bottom: 24px; }
+  .restart { background: var(--accent); margin-top: 20px; width: 100%; }
+  .secondary { background: var(--accent2); margin-top: 10px; width: 100%; }
+  footer { margin-top: 22px; font-size: 0.75rem; color: rgba(255,255,255,0.4); }
+</style>
+</head>
+<body>
+<div class="app">
+  <h1>🧞 MindReader</h1>
+  <div class="subtitle">Think of a famous character. I'll read your mind.</div>
+
+  <div id="game">
+    <div class="genie" id="genie">🧞‍♂️</div>
+    <div class="progress-wrap"><div class="progress-bar" id="bar"></div></div>
+    <div class="qcount" id="qcount"></div>
+    <div class="question" id="question">Loading…</div>
+    <div class="answers">
+      <button class="btn-yes" onclick="answer(1)">Yes</button>
+      <button class="btn-no" onclick="answer(-1)">No</button>
+      <button class="btn-prob" onclick="answer(0.5)">Probably</button>
+      <button class="btn-probnot" onclick="answer(-0.5)">Probably not</button>
+      <button class="btn-dunno" onclick="answer(0)">Don't know</button>
+    </div>
+  </div>
+
+  <div id="result" style="display:none;"></div>
+
+  <footer>Tip: think of a well-known fictional character or celebrity.</footer>
+</div>
+
+<script>
+/* ---------- Knowledge base ----------
+   Each character has feature values in [-1, 1] where
+   1 = definitely yes, -1 = definitely no, 0 = neutral/unknown.
+*/
+const FEATURES = [
+  "real",        // is a real person (not fictional)
+  "male",        // is male
+  "alive",       // is currently alive
+  "american",    // is American / from USA
+  "musician",    // is a musician/singer
+  "actor",       // is an actor
+  "athlete",     // is an athlete / sportsperson
+  "scientist",   // scientist / inventor
+  "politician",  // politician / world leader
+  "superhero",   // is a superhero
+  "villain",     // is a villain
+  "magic",       // associated with magic/supernatural powers
+  "cartoon",     // animated / cartoon character
+  "videogame",   // from a video game
+  "movie",       // primarily known from movies/TV
+  "weapon",      // uses a signature weapon
+  "royal",       // royalty / nobility
+  "rich",        // famously very wealthy
+  "wearsHat",    // known for wearing a hat/helmet/cap
+  "facialHair",  // has notable beard/moustache
+  "yellow",      // is yellow colored
+];
+
+const CHARACTERS = [
+  { name: "Harry Potter", emoji: "⚡", f: { real:-1, male:1, alive:1, american:-1, magic:1, movie:1, weapon:1, wearsHat:-1 } },
+  { name: "Mickey Mouse", emoji: "🐭", f: { real:-1, male:1, cartoon:1, american:1, movie:1 } },
+  { name: "Spider-Man", emoji: "🕷️", f: { real:-1, male:1, american:1, superhero:1, movie:1 } },
+  { name: "Iron Man", emoji: "🤖", f: { real:-1, male:1, american:1, superhero:1, rich:1, movie:1, facialHair:1 } },
+  { name: "Batman", emoji: "🦇", f: { real:-1, male:1, american:1, superhero:1, rich:1, movie:1 } },
+  { name: "Darth Vader", emoji: "🖤", f: { real:-1, male:1, villain:1, weapon:1, movie:1, wearsHat:1 } },
+  { name: "Yoda", emoji: "🟢", f: { real:-1, male:1, magic:1, weapon:1, movie:1 } },
+  { name: "Mario", emoji: "🍄", f: { real:-1, male:1, videogame:1, wearsHat:1, facialHair:1 } },
+  { name: "Pikachu", emoji: "⚡", f: { real:-1, videogame:1, cartoon:1, yellow:1, magic:1 } },
+  { name: "SpongeBob", emoji: "🧽", f: { real:-1, male:1, cartoon:1, american:1, yellow:1 } },
+  { name: "Homer Simpson", emoji: "🍩", f: { real:-1, male:1, cartoon:1, american:1, yellow:1 } },
+  { name: "Elsa", emoji: "❄️", f: { real:-1, male:-1, royal:1, magic:1, cartoon:1, movie:1 } },
+  { name: "Sherlock Holmes", emoji: "🔍", f: { real:-1, male:1, movie:1, wearsHat:1 } },
+  { name: "James Bond", emoji: "🕴️", f: { real:-1, male:1, weapon:1, movie:1, rich:1 } },
+  { name: "Albert Einstein", emoji: "🧠", f: { real:1, male:1, alive:-1, scientist:1, facialHair:1 } },
+  { name: "Cristiano Ronaldo", emoji: "⚽", f: { real:1, male:1, alive:1, athlete:1, rich:1 } },
+  { name: "Taylor Swift", emoji: "🎤", f: { real:1, male:-1, alive:1, american:1, musician:1, rich:1 } },
+  { name: "Beyoncé", emoji: "🐝", f: { real:1, male:-1, alive:1, american:1, musician:1, rich:1 } },
+  { name: "Michael Jackson", emoji: "🕺", f: { real:1, male:1, alive:-1, american:1, musician:1 } },
+  { name: "Queen Elizabeth II", emoji: "👑", f: { real:1, male:-1, alive:-1, royal:1, rich:1 } },
+  { name: "Barack Obama", emoji: "🇺🇸", f: { real:1, male:1, alive:1, american:1, politician:1 } },
+  { name: "Leonardo DiCaprio", emoji: "🎬", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1 } },
+  { name: "Lionel Messi", emoji: "🐐", f: { real:1, male:1, alive:1, athlete:1, rich:1, facialHair:1 } },
+  { name: "Joker", emoji: "🃏", f: { real:-1, male:1, american:1, villain:1, movie:1 } },
+  { name: "Superman", emoji: "🦸", f: { real:-1, male:1, american:1, superhero:1, magic:1, movie:1 } },
+  { name: "Wonder Woman", emoji: "🪢", f: { real:-1, male:-1, superhero:1, weapon:1, royal:1, movie:1 } },
+  { name: "Gandalf", emoji: "🧙", f: { real:-1, male:1, magic:1, weapon:1, movie:1, wearsHat:1, facialHair:1 } },
+  { name: "Shrek", emoji: "👹", f: { real:-1, male:1, cartoon:1, movie:1 } },
+];
+
+/* Default unknown feature = 0 for any not specified */
+CHARACTERS.forEach(c => FEATURES.forEach(f => { if (c.f[f] === undefined) c.f[f] = 0; }));
+
+const QUESTIONS = {
+  real:       "Is your character a real person (not fictional)?",
+  male:       "Is your character male?",
+  alive:      "Is your character currently alive?",
+  american:   "Is your character American?",
+  musician:   "Is your character a musician or singer?",
+  actor:      "Is your character primarily an actor?",
+  athlete:    "Is your character an athlete or sportsperson?",
+  scientist:  "Is your character a scientist or inventor?",
+  politician: "Is your character a politician or world leader?",
+  superhero:  "Is your character a superhero?",
+  villain:    "Is your character a villain?",
+  magic:      "Does your character have magic or supernatural powers?",
+  cartoon:    "Is your character animated / a cartoon?",
+  videogame:  "Is your character from a video game?",
+  movie:      "Is your character mainly known from movies or TV?",
+  weapon:     "Does your character use a signature weapon?",
+  royal:      "Is your character royalty or nobility?",
+  rich:       "Is your character famously very wealthy?",
+  wearsHat:   "Is your character known for wearing a hat or helmet?",
+  facialHair: "Does your character have a notable beard or moustache?",
+  yellow:     "Is your character yellow in color?",
+};
+
+let scores, askedFeatures, qNum;
+const MAX_QUESTIONS = 18;
+let currentFeature = null;
+
+function init() {
+  scores = CHARACTERS.map(() => 0);
+  askedFeatures = new Set();
+  qNum = 0;
+  document.getElementById("game").style.display = "block";
+  document.getElementById("result").style.display = "none";
+  nextQuestion();
+}
+
+/* Choose the most informative unanswered feature:
+   the one that best splits current top candidates. */
+function chooseFeature() {
+  const ranked = CHARACTERS
+    .map((c, i) => ({ i, s: scores[i] }))
+    .sort((a, b) => b.s - a.s);
+  const top = ranked.slice(0, 8).map(r => r.i);
+
+  let best = null, bestScore = -1;
+  for (const f of FEATURES) {
+    if (askedFeatures.has(f)) continue;
+    let pos = 0, neg = 0;
+    for (const idx of top) {
+      const v = CHARACTERS[idx].f[f];
+      if (v > 0) pos++;
+      else if (v < 0) neg++;
+    }
+    // Best feature splits the top group most evenly
+    const balance = Math.min(pos, neg) * 2 + (pos + neg) * 0.1;
+    if (balance > bestScore) { bestScore = balance; best = f; }
+  }
+  // fallback: any unasked feature
+  if (!best) {
+    for (const f of FEATURES) if (!askedFeatures.has(f)) { best = f; break; }
+  }
+  return best;
+}
+
+function nextQuestion() {
+  // Decide whether to guess
+  const ranked = CHARACTERS
+    .map((c, i) => ({ i, s: scores[i] }))
+    .sort((a, b) => b.s - a.s);
+
+  const lead = ranked[0].s - (ranked[1] ? ranked[1].s : 0);
+
+  if ((qNum >= 6 && lead >= 3.5) || qNum >= MAX_QUESTIONS || askedFeatures.size >= FEATURES.length) {
+    makeGuess(ranked);
+    return;
+  }
+
+  currentFeature = chooseFeature();
+  if (!currentFeature) { makeGuess(ranked); return; }
+  askedFeatures.add(currentFeature);
+  qNum++;
+
+  document.getElementById("qcount").textContent = "Question " + qNum;
+  document.getElementById("question").textContent = QUESTIONS[currentFeature];
+  document.getElementById("bar").style.width = Math.min(100, (qNum / MAX_QUESTIONS) * 100) + "%";
+}
+
+function answer(val) {
+  // Update scores: reward characters whose feature aligns with the answer
+  CHARACTERS.forEach((c, i) => {
+    const fv = c.f[currentFeature]; // in [-1,1]
+    scores[i] += fv * val;
+  });
+  // little genie reaction
+  const genie = document.getElementById("genie");
+  genie.textContent = val > 0.4 ? "🧞" : val < -0.4 ? "🧞‍♀️" : "🧞‍♂️";
+  nextQuestion();
+}
+
+let guessList, guessPointer;
+
+function makeGuess(ranked) {
+  guessList = ranked;
+  guessPointer = 0;
+  showGuess();
+}
+
+function showGuess() {
+  const r = guessList[guessPointer];
+  const c = CHARACTERS[r.i];
+  const conf = Math.max(35, Math.min(99, Math.round(50 + r.s * 6)));
+
+  document.getElementById("game").style.display = "none";
+  const result = document.getElementById("result");
+  result.style.display = "block";
+  result.innerHTML = `
+    <div class="guess-card">
+      <div class="guess-emoji">${c.emoji}</div>
+      <div>I'm thinking of…</div>
+      <div class="guess-name">${c.name}</div>
+      <div class="confidence">Confidence: ~${conf}%</div>
+      <button class="restart" onclick="confirmGuess(true)">✅ Yes, that's right!</button>
+      <button class="secondary" onclick="confirmGuess(false)">❌ No, guess again</button>
+    </div>`;
+}
+
+function confirmGuess(correct) {
+  const result = document.getElementById("result");
+  if (correct) {
+    const r = guessList[guessPointer];
+    const c = CHARACTERS[r.i];
+    result.innerHTML = `
+      <div class="guess-card">
+        <div class="guess-emoji">🎉</div>
+        <div class="guess-name">${c.emoji} ${c.name}</div>
+        <div class="confidence">I read your mind! 🧞 Thanks for playing.</div>
+        <button class="restart" onclick="init()">🔄 Play again</button>
+      </div>`;
+    return;
+  }
+  // Try next best guess
+  guessPointer++;
+  if (guessPointer < Math.min(guessList.length, 4)) {
+    showGuess();
+  } else {
+    result.innerHTML = `
+      <div class="guess-card">
+        <div class="guess-emoji">😅</div>
+        <div class="guess-name">You stumped me!</div>
+        <div class="confidence">My character database doesn't know that one yet.<br>Try a more famous character next time!</div>
+        <button class="restart" onclick="init()">🔄 Play again</button>
+      </div>`;
+  }
+}
+
+init();
+</script>
+</body>
+</html>
