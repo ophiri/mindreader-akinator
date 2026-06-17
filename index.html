@@ -148,6 +148,10 @@ const FEATURES = [
   "wearsHat",    // known for wearing a hat/helmet/cap
   "facialHair",  // has notable beard/moustache
   "yellow",      // is yellow colored
+  "blonde",      // has blonde hair
+  "action",      // known for action roles/films
+  "oscar",       // has won an Academy Award
+  "british",     // is British / from the UK
 ];
 
 const CHARACTERS = [
@@ -172,7 +176,15 @@ const CHARACTERS = [
   { name: "Michael Jackson", emoji: "🕺", f: { real:1, male:1, alive:-1, american:1, musician:1 } },
   { name: "Queen Elizabeth II", emoji: "👑", f: { real:1, male:-1, alive:-1, royal:1, rich:1 } },
   { name: "Barack Obama", emoji: "🇺🇸", f: { real:1, male:1, alive:1, american:1, politician:1 } },
-  { name: "Leonardo DiCaprio", emoji: "🎬", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1 } },
+  { name: "Leonardo DiCaprio", emoji: "🎬", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1, oscar:1, blonde:-1, action:-1 } },
+  { name: "Brad Pitt", emoji: "😎", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1, oscar:1, blonde:1, action:-1 } },
+  { name: "Tom Cruise", emoji: "🕶️", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1, action:1, blonde:-1 } },
+  { name: "Will Smith", emoji: "🤵🏾", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1, action:1, oscar:1, blonde:-1 } },
+  { name: "Johnny Depp", emoji: "🏴‍☠️", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1, facialHair:1, blonde:-1, action:-1 } },
+  { name: "Keanu Reeves", emoji: "🤵", f: { real:1, male:1, alive:1, american:1, actor:1, rich:1, action:1, facialHair:1, blonde:-1 } },
+  { name: "Dwayne Johnson", emoji: "💪", f: { real:1, male:1, alive:1, american:1, actor:1, athlete:1, rich:1, action:1, blonde:-1 } },
+  { name: "Angelina Jolie", emoji: "💋", f: { real:1, male:-1, alive:1, american:1, actor:1, rich:1, oscar:1, action:1, blonde:-1 } },
+  { name: "Emma Watson", emoji: "📚", f: { real:1, male:-1, alive:1, american:-1, british:1, actor:1, rich:1, blonde:-1 } },
   { name: "Lionel Messi", emoji: "🐐", f: { real:1, male:1, alive:1, athlete:1, rich:1, facialHair:1 } },
   { name: "Joker", emoji: "🃏", f: { real:-1, male:1, american:1, villain:1, movie:1 } },
   { name: "Superman", emoji: "🦸", f: { real:-1, male:1, american:1, superhero:1, magic:1, movie:1 } },
@@ -206,16 +218,22 @@ const QUESTIONS = {
   wearsHat:   "Is your character known for wearing a hat or helmet?",
   facialHair: "Does your character have a notable beard or moustache?",
   yellow:     "Is your character yellow in color?",
+  blonde:     "Does your character have blonde hair?",
+  action:     "Is your character known for action roles or films?",
+  oscar:      "Has your character won an Academy Award (Oscar)?",
+  british:    "Is your character British?",
 };
 
-let scores, askedFeatures, qNum;
-const MAX_QUESTIONS = 18;
+let scores, askedFeatures, qNum, nextGuessAllowedAt, rejected;
+const MAX_QUESTIONS = 20;
 let currentFeature = null;
 
 function init() {
   scores = CHARACTERS.map(() => 0);
   askedFeatures = new Set();
+  rejected = new Set();
   qNum = 0;
+  nextGuessAllowedAt = 7; // don't guess before at least this many questions
   document.getElementById("game").style.display = "block";
   document.getElementById("result").style.display = "none";
   nextQuestion();
@@ -226,6 +244,7 @@ function init() {
 function chooseFeature() {
   const ranked = CHARACTERS
     .map((c, i) => ({ i, s: scores[i] }))
+    .filter(r => !rejected.has(r.i))
     .sort((a, b) => b.s - a.s);
   const top = ranked.slice(0, 8).map(r => r.i);
 
@@ -250,14 +269,21 @@ function chooseFeature() {
 }
 
 function nextQuestion() {
-  // Decide whether to guess
+  // Rank candidates, excluding any the user already rejected
   const ranked = CHARACTERS
     .map((c, i) => ({ i, s: scores[i] }))
+    .filter(r => !rejected.has(r.i))
     .sort((a, b) => b.s - a.s);
 
-  const lead = ranked[0].s - (ranked[1] ? ranked[1].s : 0);
+  const lead = ranked.length > 1 ? ranked[0].s - ranked[1].s : ranked[0].s;
+  const outOfQuestions = askedFeatures.size >= FEATURES.length;
 
-  if ((qNum >= 6 && lead >= 3.5) || qNum >= MAX_QUESTIONS || askedFeatures.size >= FEATURES.length) {
+  // Guess adaptively: a clear leader early, a decent leader after more
+  // questions, or simply when we run out of things to ask. We never guess
+  // before nextGuessAllowedAt so a wrong guess always triggers more questions.
+  const strong  = qNum >= nextGuessAllowedAt && lead >= 3 && ranked[0].s > 0;
+  const settled = qNum >= nextGuessAllowedAt + 6 && lead >= 2 && ranked[0].s > 0;
+  if (strong || settled || qNum >= MAX_QUESTIONS || outOfQuestions) {
     makeGuess(ranked);
     return;
   }
@@ -325,19 +351,35 @@ function confirmGuess(correct) {
       </div>`;
     return;
   }
-  // Try next best guess
-  guessPointer++;
-  if (guessPointer < Math.min(guessList.length, 4)) {
-    showGuess();
-  } else {
-    result.innerHTML = `
-      <div class="guess-card">
-        <div class="guess-emoji">😅</div>
-        <div class="guess-name">You stumped me!</div>
-        <div class="confidence">My character database doesn't know that one yet.<br>Try a more famous character next time!</div>
-        <button class="restart" onclick="init()">🔄 Play again</button>
-      </div>`;
+
+  // Wrong guess: eliminate this character and keep asking more questions
+  // instead of immediately blurting out another guess.
+  rejected.add(guessList[guessPointer].i);
+
+  const remaining = CHARACTERS
+    .map((c, i) => i)
+    .filter(i => !rejected.has(i));
+
+  const featuresLeft = askedFeatures.size < FEATURES.length;
+
+  if (remaining.length > 0 && featuresLeft && qNum < MAX_QUESTIONS) {
+    // Require a few more questions before the next guess is allowed
+    nextGuessAllowedAt = qNum + 3;
+    document.getElementById("result").style.display = "none";
+    document.getElementById("game").style.display = "block";
+    document.getElementById("genie").textContent = "🤔";
+    nextQuestion();
+    return;
   }
+
+  // Truly out of options
+  result.innerHTML = `
+    <div class="guess-card">
+      <div class="guess-emoji">😅</div>
+      <div class="guess-name">You stumped me!</div>
+      <div class="confidence">My character database doesn't know that one yet.<br>Try a more famous character next time!</div>
+      <button class="restart" onclick="init()">🔄 Play again</button>
+    </div>`;
 }
 
 init();
